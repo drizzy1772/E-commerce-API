@@ -1,4 +1,4 @@
-#  E-Commerce API
+#  PromptOra
 
 Production-ready REST API for an online store with authentication, order management, and email notifications.
 
