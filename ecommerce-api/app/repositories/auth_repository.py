@@ -1,8 +1,7 @@
 
 
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload, Session
-from app.models.models import Product, Cart, CartItem, Order, OrderItem, User, RefreshToken
+from sqlalchemy import select, func
+from app.models.models import User, RefreshToken
 from datetime import datetime
 
 
@@ -15,7 +14,7 @@ async def create_user(db, email, hashed_password, code):
         email=email,
         hashed_password=hashed_password,
         verification_code=code,
-        created_at=datetime.now()
+        roles=["buyer"]
     )
     db.add(new_user)
     await db.commit()

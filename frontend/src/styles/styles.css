@@ -60,7 +60,6 @@
     border-bottom-width: 2px;
 }
 
-/* Базові стилі для кнопок */
 .btn {
     background: transparent;
     border: 1px solid var(--rule);

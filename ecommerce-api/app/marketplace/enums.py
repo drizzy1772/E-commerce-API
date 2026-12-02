@@ -8,7 +8,6 @@
 
 from enum import Enum
 
-
 class ListingStatus(str, Enum):
     DRAFT = "draft"
     ACTIVE = "active"
@@ -37,7 +36,7 @@ class EvidenceVisibility(str, Enum):
     PUBLIC = "public"
     MODERATOR_ONLY = "moderator_only"
 
-class OrderStatus(str, Enum):
+class PromptOrderStatus(str, Enum):
     PENDING = "pending"
     PAYMENT_FAILED = "payment_failed"
     PAID_HELD = "paid_held"
@@ -53,10 +52,10 @@ class LedgerEntryType(str, Enum):
     SELLER_PAYOUT = "seller_payout"
     PLATFORM_FEE = "platform_fee"
     BUYER_REFUND = "buyer_refund"
-    DEPOSIT = "deposit"
-    WITHDRAWAL = "withdrawal"
+    BUYER_PURCHASE = "buyer_purchase"
+    PLATFORM_FEE_REVERSAL = "platform_fee_reversal"
+    SELLER_PAYOUT_REVERSAL = "seller_payout_reversal"
 
-    PURCHASE = "purchase"
-    SALE_REVENUE = "sale_revenue"    
-    PLATFORM_FEE = "platform_fee"     
-    BUYER_REFUND = "buyer_refund"
+class DisputeResolution(str, Enum):
+    FAVOR_BUYER = "favor_buyer"
+    FAVOR_SELLER = "favor_seller"

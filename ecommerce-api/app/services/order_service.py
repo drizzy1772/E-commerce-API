@@ -2,14 +2,12 @@
 
 
 
-
-from app.models.models import Cart, CartItem, Order, OrderStatus, User, OrderItem
-from sqlalchemy.orm import Session, selectinload
+from app.models.models import Cart, CartItem, OrderStatus, User, Order, OrderItem
 from fastapi import HTTPException
 from app.services.email_service import send_order_status_email
 from sqlalchemy import select
 from app.repositories import order_repository, cart_repository
-
+from sqlalchemy.orm import Session
 
 async def create_order(db: Session, user_id: int):
     cart = await cart_repository.get_cart_by_user_id(db, user_id)

@@ -10,7 +10,8 @@
 
 
 from app.config import settings
-from app.routers import products, cart, orders, auth, health
+from app.routers import auth, health, evidence
+from app.marketplace.routers import webhooks
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 from app.exceptions import http_exception_handler, validation_exception_handler
@@ -20,6 +21,8 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 import asyncio
+from slowapi import Limiter
+
 
 from contextlib import asynccontextmanager
 from redis import asyncio as aioredis
@@ -28,6 +31,8 @@ from fastapi_cache import FastAPICache
 from fastapi_cache.backends.redis import RedisBackend
 from prometheus_fastapi_instrumentator import Instrumentator
 from app.services.events_consumer import order_status_listener
+from app.marketplace.routers import orders as marketplace_orders, seller, moderator, buyer
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -42,6 +47,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
+
 app = FastAPI(
     title=settings.APP_NAME,
     version="1.0.0",
@@ -50,6 +56,9 @@ app = FastAPI(
 )
 
 
+limiter = Limiter(get_remote_address)
+
+app.state.limiter = limiter
 
 origins = [
     "http://localhost:3000",
@@ -71,11 +80,14 @@ app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 
 
-app.include_router(products.router, prefix="/api/v1")
-app.include_router(cart.router, prefix="/api/v1")
-app.include_router(orders.router, prefix="/api/v1")
+app.include_router(marketplace_orders.router, prefix="/api/v1/marketplace")
+app.include_router(seller.router, prefix="/api/v1")
+app.include_router(moderator.router, prefix="/api/v1")
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(health.router)
+app.include_router(evidence.router, prefix="/api/v1")
+app.include_router(buyer.router, prefix="/api/v1")
+app.include_router(webhooks.router, prefix="/api/v1/marketplace")
 
 
 Instrumentator().instrument(app).expose(app)

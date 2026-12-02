@@ -24,6 +24,19 @@ def test_register(client):
     
     
 def test_register_duplicate(client):
+
+
+    first_response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": TEST_EMAIL,
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    
+    assert first_response.status_code == 200
+
     response = client.post(
         "/api/v1/auth/register",
         json={
@@ -33,8 +46,21 @@ def test_register_duplicate(client):
     )
     
     assert response.status_code == 400
-    
+
+
+
 def test_login(client):
+
+    register_response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": TEST_EMAIL,
+            "password": TEST_PASSWORD
+        }
+    )
+
+    assert register_response.status_code == 200
+
     response = client.post(
         "/api/v1/auth/login",
         data={
@@ -42,7 +68,7 @@ def test_login(client):
             "password": TEST_PASSWORD
         }
     )
-    print(response.json())
+    print(response.status_code, response.json())
     assert response.status_code == 200
     
     assert "access_token" in response.json()

@@ -3,188 +3,133 @@
 
 
 
-from datetime import datetime, timedelta, timezone
-from decimal import Decimal
-from typing import List, Optional
 
-from sqlalchemy import (
-    Integer, String, Text, Numeric, DateTime, ForeignKey,
-    UniqueConstraint, CheckConstraint, func, Enum as SQLEnum, Index, text, Boolean
-)
-from sqlalchemy.orm import Mapped, mapped_column, relationship, DeclarativeBase
+
+
+
+
+
+
+import enum
+from sqlalchemy import Column, Integer, String, Boolean, ARRAY, CheckConstraint, Index, DateTime, ForeignKey, Float, Text
+from sqlalchemy.sql import func
 from sqlalchemy.dialects.postgresql import ARRAY
-
-from app.marketplace.enums import (
-    ListingStatus, TrustLevel, VersionStatus,
-    EvidenceType, EvidenceVisibility,
-    OrderStatus, LedgerEntryType
-)
+from sqlalchemy.orm import declarative_base, relationship
 
 
-class Base(DeclarativeBase):
-    pass
 
+Base = declarative_base()
+
+class OrderStatus(str, enum.Enum):
+    pending = "pending"
+    paid = "paid"
+    shipped = "shipped"
+    delivered = "delivered"
+    cancelled = "cancelled"
 
 class User(Base):
-    __tablename__ = "users"
+    __tablename__ = 'users'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    email = Column(String(255), unique=True, nullable=False)
+    hashed_password = Column(String(255), nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    is_verified = Column(Boolean, default=False, nullable=False)
+    verification_code = Column(Text, nullable=True)
+    reset_code = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+
     
-    id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    roles = Column(ARRAY(String), server_default='{buyer}', nullable=False)
 
-    hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    @property
+    def role(self) -> str:
+        return self.roles[0] if self.roles else "buyer"
 
-    is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    verification_code: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    verification_code = Column(String(255), nullable=True)
 
-    reset_code: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    created_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
-    
-    roles: Mapped[List[str]] = mapped_column(ARRAY(String), server_default='{"buyer"}', nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (
-        CheckConstraint(
-            "roles <@ ARRAY['buyer', 'seller', 'moderator', 'system']::varchar[]",
-            name="check_valid_roles",
+        CheckConstraint("roles <@ ARRAY['buyer', 'seller', 'moderator', 'admin', 'system']::varchar[]",
+            name="check_user_roles",
         ),
-        Index("idx_users_role_gin", "roles", postgresql_using="gin"),
-    )
+            Index("idx_users_role_gin", "roles", postgresql_using="gin"),
+)
 
 class RefreshToken(Base):
-    __tablename__ = "refreshtokens"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    token: Mapped[Optional[str]] = mapped_column(Text, nullable=False)
-    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-
-    expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc) + timedelta(days=7)
-    )
-    is_revoked: Mapped[bool] = mapped_column(default=False)
-
-class PromptOrder(Base):
-    __tablename__ = "prompt_orders"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    __tablename__ = 'refresh_tokens'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete="CASCADE"), nullable=False)
+    token = Column(String, unique=True, nullable=False)
     
-    buyer_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
-    seller_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
-
-    version_id: Mapped[int] = mapped_column(ForeignKey("prompt_versions.id", ondelete="RESTRICT"))
+    expires_at = Column(DateTime(timezone=True), nullable=False)
     
-    payment_intent_id: Mapped[Optional[str]] = mapped_column(String(255), unique=True, nullable=True)
-    
-    purchase_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
-    platform_fee_rate: Mapped[Decimal] = mapped_column(Numeric(10, 4))
-    
-    status: Mapped[OrderStatus] = mapped_column(
-        SQLEnum(OrderStatus, native_enum=False, values_callable=lambda x: [e.value for e in x], create_constraint=True),
-        default=OrderStatus.PENDING,
-        server_default='pending'
-    )
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
-    buyer_confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    disputed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    verification_deadline: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+class Category(Base):
+    __tablename__ = "categories"
 
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String, nullable=False)
+    slug = Column(String, unique=True, index=True, nullable=False)
 
-    __table_args__ = (
-        CheckConstraint("purchase_price > 0", name="check_purchase_price_positive"),
-        CheckConstraint("platform_fee_rate >= 0 AND platform_fee_rate < 1", name="check_fee_rate_bounds"),
-        Index(
-            "idx_unique_active_purchase",
-            "buyer_id",
-            "version_id",
-            unique=True,
-            postgresql_where=text("status NOT IN ('abandoned', 'payment_failed', 'refunded')")
-        )
-    )
+    products = relationship("Product", back_populates="category")
 
-class PromptLedgerEntry(Base):
-    __tablename__ = "prompt_ledger_entries"
+class Product(Base):
+    __tablename__ = "products"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    description = Column(String, nullable=False)
+    price = Column(Float, nullable=False)
+    stock = Column(Integer, nullable=False)
+    is_active = Column(Boolean, default=True)
+    category_id = Column(Integer, ForeignKey("categories.id"))
 
-    order_id: Mapped[int] = mapped_column(ForeignKey("prompt_orders.id", ondelete="RESTRICT"), index=True)
-    amount: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    category = relationship("Category", back_populates="products")
 
-    entry_type: Mapped[LedgerEntryType] = mapped_column(
-        SQLEnum(LedgerEntryType, native_enum=False, values_callable=lambda x: [e.value for e in x], create_constraint=True)
-    )
+class Cart(Base):
+    __tablename__ = "carts"
 
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True)
 
-    __table_args__ = (
-        CheckConstraint('amount > 0', name="check_amount_positive"),
-        UniqueConstraint('order_id', 'entry_type', name="uq_order_entry_type")
-    )
-
-class ModerationReview(Base):
-    __tablename__ = "moderation_reviews"
-    id: Mapped[int] = mapped_column(primary_key=True)
-
-    version_id: Mapped[int] = mapped_column(ForeignKey("prompt_versions.id", ondelete="RESTRICT"), index=True)
-    moderator_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
-
-    decision: Mapped[str] = mapped_column(String(50))
-    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    items = relationship("CartItem", back_populates="cart", cascade="all, delete-orphan")
 
 
-class OrderFeedback(Base):
-    __tablename__ = "order_feedback"
+class CartItem(Base):
+    __tablename__ = "cart_items"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id = Column(Integer, primary_key=True, index=True)
+    cart_id = Column(Integer, ForeignKey("carts.id", ondelete="CASCADE"))
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"))
+    quantity = Column(Integer, nullable=False, default=1)
 
-    order_id: Mapped[int] = mapped_column(ForeignKey("prompt_orders.id", ondelete="RESTRICT"), unique=True)
-    notes: Mapped[str] = mapped_column(Text, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    cart = relationship("Cart", back_populates="items")
+    product = relationship("Product")
 
-class DisputeEvidence(Base):
-    __tablename__ = "dispute_evidence"
+class Order(Base):
+    __tablename__ = "orders"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    order_id: Mapped[int] = mapped_column(ForeignKey("prompt_orders.id", ondelete="RESTRICT"), index=True)
-    
-    type: Mapped[EvidenceType] = mapped_column(
-        SQLEnum(EvidenceType, native_enum=False, values_callable=lambda x: [e.value for e in x], create_constraint=True)
-    )
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    status = Column(String, default=OrderStatus.pending.value, nullable=False)
+    total_amount = Column(Float, nullable=False, default=0.0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
-    storage_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    caption: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
 
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+class OrderItem(Base):
+    __tablename__ = "order_items"
 
-    __table_args__ = (
-        CheckConstraint(
-        "(storage_key IS NOT NULL and url IS NULL) OR (storage_key IS NULL and url IS NOT NULL)",
-         name="check_dispute_storage_or_url"
-        ),         
-    )
+    id = Column(Integer, primary_key=True, index=True)
+    order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="RESTRICT"), nullable=False)
+    quantity = Column(Integer, nullable=False)
+    unit_price = Column(Float, nullable=False)
 
-
-class StatusEvent(Base):
-    __tablename__ = "status_events"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-
-    entity_type: Mapped[str] = mapped_column(String(50), nullable=False)
-    entity_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    
-    from_status: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
-    to_status: Mapped[str] = mapped_column(String(50), nullable=False)
-    
-    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
-
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-    __table_args__ = (
-        Index("idx_status_event_entity", "entity_type", "entity_id"),
-    )
+    order = relationship("Order", back_populates="items")
+    product = relationship("Product")

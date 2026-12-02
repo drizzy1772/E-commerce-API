@@ -7,7 +7,7 @@
 
 from uuid import uuid4
 from app.database import get_db
-from app.models.models import User, RefreshToken, UserRole
+from app.models.models import User, RefreshToken
 from fastapi import HTTPException, Depends
 from sqlalchemy.orm import Session
 from jose import jwt
@@ -25,7 +25,14 @@ from app.repositories import auth_repository
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl='/api/v1/auth/login')
 
+oauth2_scheme_optional = OAuth2PasswordBearer(
+    tokenUrl = '/api/v1/auth/login',
+    auto_error=False
+)
+
 pwd_context = PasswordHash.recommended()
+
+
 
 def get_password_hash(password: str):
     return pwd_context.hash(password)
@@ -72,8 +79,39 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
 
 def require_admin(current_user: User = Depends(get_current_user)):
     
-    if current_user.role != UserRole.ADMIN:
+    if "admin" not in current_user.roles:
         raise HTTPException(
             status_code=403,
             detail="Admin access required")
     return current_user
+
+async def get_current_user_optional(token: str = Depends(oauth2_scheme_optional), db: AsyncSession = Depends(get_db)):
+    
+    if token is None:
+        return None
+
+    try:
+        token_payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        email = token_payload.get("sub")
+
+        if not email:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid email"
+                )
+    except JWTError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token"
+        )
+    
+    user_db = await auth_repository.get_user_by_email(db, email)
+    
+    if not user_db:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid user"
+        )
+    return user_db
+
+
